@@ -275,6 +275,9 @@ final class Client
             throw new \RuntimeException('register rejected: ' . Json::encode($ack['error'] ?? new \stdClass()));
         }
         fwrite(STDERR, 'registered accepted=' . count($ack['accepted_jobs'] ?? []) . ' status=' . ($ack['instance_status'] ?? '') . "\n");
+        foreach (RegisterAck::logLines($ack) as $line) {
+            fwrite(STDERR, $line . "\n");
+        }
     }
 
     private function doUnregister(Session $session): void
