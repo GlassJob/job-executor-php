@@ -50,7 +50,40 @@ Admin 触发：`POST /v1/admin/services/:serviceId/jobs/:jobId/executions`
 - 短断：本地子进程继续，重连后 sync + 补报。
 - 任务已跑完而 Center 未上线：终态先落盘，Center 恢复或执行器重启后重放，直到 ack。
 
+## 把已有 CLI / `php think` 命令做成 Job
+
+核心 SDK 不依赖 ThinkPHP。用 `JobCenter\CommandHandler` 把任意命令行包装成 Handler：标准输出按行写入任务日志，取消和超时时结束整个进程树。官方 Runner 会 `new` Handler 类，所以要在子进程会 `require` 的注册表里静态声明命令：
+
+```php
+use JobCenter\CommandHandler;
+use JobCenter\Job;
+
+$root = dirname(__DIR__, 2);
+CommandHandler::define('erp:material-pull', [
+    'command' => [PHP_BINARY, $root . '/think', 'erp:material-pull'],
+    'cwd' => $root,
+    // 'params' => ['foo', 'bar'], // 不写则把全部标量参数编成 --name=value
+]);
+$client->registerJob(new Job(
+    code: 'erp:material-pull',
+    handler: CommandHandler::class,
+    name: '物料同步',
+    handlerVersion: '1.0.0',
+    timeoutSeconds: 3600,
+    maxConcurrency: 1,
+    paramsSchema: [
+        'type' => 'object',
+        'properties' => [
+            'foo' => ['type' => 'string', 'description' => '示例参数'],
+        ],
+    ],
+));
+```
+
+注册表文件在末尾返回 `['erp:material-pull' => CommandHandler::class]`，并把路径赋给 `$cfg->registryPath`。不要把执行器凭据写进命令默认参数。
+
 ## 在业务项目中使用
+
 
 ```php
 $cfg = new JobCenter\Config();
