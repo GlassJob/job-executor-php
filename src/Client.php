@@ -274,11 +274,8 @@ final class Client
         if (!($ack['ok'] ?? false)) {
             throw new \RuntimeException('register rejected: ' . Json::encode($ack['error'] ?? new \stdClass()));
         }
-        foreach ($ack['warnings'] ?? [] as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            fwrite(STDERR, 'register warning job=' . ($item['job_code'] ?? '') . ' code=' . ($item['code'] ?? '') . ' message=' . ($item['message'] ?? '') . "\n");
+        foreach (RegisterAck::logLines($ack) as $line) {
+            fwrite(STDERR, $line . "\n");
         }
         $rejected = $ack['rejected_jobs'] ?? [];
         if (is_array($rejected) && $rejected !== []) {
@@ -295,9 +292,6 @@ final class Client
             throw new \RuntimeException('register rejected jobs: ' . implode('; ', $parts));
         }
         fwrite(STDERR, 'registered accepted=' . count($ack['accepted_jobs'] ?? []) . ' status=' . ($ack['instance_status'] ?? '') . "\n");
-        foreach (RegisterAck::logLines($ack) as $line) {
-            fwrite(STDERR, $line . "\n");
-        }
     }
 
     private function doUnregister(Session $session): void
