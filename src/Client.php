@@ -274,6 +274,26 @@ final class Client
         if (!($ack['ok'] ?? false)) {
             throw new \RuntimeException('register rejected: ' . Json::encode($ack['error'] ?? new \stdClass()));
         }
+        foreach ($ack['warnings'] ?? [] as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            fwrite(STDERR, 'register warning job=' . ($item['job_code'] ?? '') . ' code=' . ($item['code'] ?? '') . ' message=' . ($item['message'] ?? '') . "\n");
+        }
+        $rejected = $ack['rejected_jobs'] ?? [];
+        if (is_array($rejected) && $rejected !== []) {
+            $parts = [];
+            foreach ($rejected as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $line = trim(($item['job_code'] ?? '') . ' ' . ($item['code'] ?? ''));
+                $message = (string) ($item['message'] ?? '');
+                fwrite(STDERR, 'register rejected job=' . ($item['job_code'] ?? '') . ' code=' . ($item['code'] ?? '') . ' message=' . $message . "\n");
+                $parts[] = $line . ($message !== '' ? ': ' . $message : '');
+            }
+            throw new \RuntimeException('register rejected jobs: ' . implode('; ', $parts));
+        }
         fwrite(STDERR, 'registered accepted=' . count($ack['accepted_jobs'] ?? []) . ' status=' . ($ack['instance_status'] ?? '') . "\n");
         foreach (RegisterAck::logLines($ack) as $line) {
             fwrite(STDERR, $line . "\n");
