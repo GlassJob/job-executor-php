@@ -1,135 +1,121 @@
-# job-executor-php
+# glassjob/job-executor-php
 
-GlassJob Executor PHP SDK（WebSocket 协议 **1.1**）。克隆后 `composer install`，在 `worker.php` 里显式填入 `JobCenter\Config` 即可独立运行。执行器与 HTTP 客户端都不读取环境变量，也没有 `fromEnv()`。
+把你的 PHP 程序接到 GlassJob，由任务中心按定时或手动触发来执行。程序启动后会一直连着中心，中心下发任务时调用你注册的处理类。需要 PHP 8.4 或更高版本。
 
-父进程 Worker 负责连中心、鉴权与上报；任务在子进程 Runner 中执行（不依赖 Swoole / PHP-FPM）。
+这个包还带一个管理接口客户端，可以在代码里查询服务、触发执行、看日志。它和管理员后台是两套凭据，不要混用。
 
-## 能力
-
-- HMAC `auth.request`（secret 不进帧）
-- `service.register` / `heartbeat` / `unregister`
-- `task.execute` → ack / started / completed|failed
-- `JobContext`：`bindState` / `checkpoint` / `setNextState`（对接中心 `job_states.key=default`）
-- `$job->log()`：独立上报 `task.log`（默认不打本机；缓冲 100 / 1s flush）
-- `task.cancel` → cancel_ack / cancelled（配合 Admin 取消）
-- WS 断线续跑：子进程任务不随断线取消；重连 `task.sync_running`；终态写入 `{dataDir}/pending_results`（默认 `./data`）直至 `result_ack OK`
-
-示例 Job：`demo.hello` / `demo.fail` / `demo.sleep` / `demo.timeout` / `demo.counter`（状态累加）/ `demo.progress` / `demo.logs`
-
-## 快速开始
-
-在仓库根目录：
+## 安装
 
 ```bash
-composer install
-# 编辑 worker.php 中的 JobCenter\Config 占位符（endpoint / serviceCode / 凭据）
-php worker.php
+composer require glassjob/job-executor-php
 ```
 
-不要复制 `.env` 或设置 `JC_*` 环境变量来启动。也可把返回 `JobCenter\Config` 的 PHP 文件传给入口：`php worker.php /path/to/config.php`，或 `bin/jobcenter-worker /path/to/config.php`。合并形式凭据可在配置里显式赋值 `$cfg->credential = 'jcs_<id>.<secret>'`，再由 `applyDefaults()` 解析（`Client` 构造时会调用）。
+## 跑起来
 
-Admin 触发：`POST /v1/admin/services/:serviceId/jobs/:jobId/executions`  
-取消：`POST .../executions/:executionId/cancel`（`demo.sleep` 便于联调）
-
-## 配置
-
-| 字段 | 说明 |
-|------|------|
-| `endpoint` | `ws(s)://.../v1/executor/ws` |
-| `serviceCode` | 服务业务编码 `code` |
-| `credentialId` / `credentialSecret` | 执行器凭据（`service_credentials`） |
-| `credential` | 可选合并形式 `jcs_<id>.<secret>`，由 `applyDefaults()` 拆成 id 与 secret |
-| `instanceKey` | 稳定实例键（≤128） |
-| `dataDir` | 终态 pending 目录（默认 `./data`） |
-| `environment` | 默认 `dev` |
-
-协议类型与 center `pkg/protocol` 以及 `job-executor-go` 对齐。PHP ≥ 8.4。
-
-### 断线 / Center 宕机
-
-- 短断：本地子进程继续，重连后 sync + 补报。
-- 任务已跑完而 Center 未上线：终态先落盘，Center 恢复或执行器重启后重放，直到 ack。
-
-## 在业务项目中使用
+准备好三样东西：任务中心的 WebSocket 地址、服务编码、执行器凭据。凭据在任务中心的「凭据」里创建，不是管理后台登录用的客户端密钥。下面这些值写在代码里，不要靠环境变量。
 
 ```php
-$cfg = new JobCenter\Config();
-$cfg->endpoint = 'ws://127.0.0.1:8080/v1/executor/ws';
-$cfg->serviceCode = 'sdk.demo';
-$cfg->credentialId = '00000000-0000-0000-0000-000000000000';
-$cfg->credentialSecret = 'replace-with-executor-credential-secret';
-// 或：$cfg->credential = 'jcs_<id>.<secret>';
-$cfg->instanceKey = 'php-executor-1';
-$client = new JobCenter\Client($cfg);
-$client->registerJob(new JobCenter\Job(
-    code: 'my.job',
-    name: 'My Job',
-    handlerVersion: '1.0.0',
-    handler: MyJobHandler::class,
-));
-$client->start();
-```
+<?php
+require __DIR__ . '/vendor/autoload.php';
 
-Handler 实现 `JobCenter\JobHandler`，在子进程中运行：
+use JobCenter\Client;
+use JobCenter\Config;
+use JobCenter\Job;
+use JobCenter\JobContext;
+use JobCenter\JobHandler;
 
-```php
-final class MyJobHandler implements JobCenter\JobHandler
+final class MyJobHandler implements JobHandler
 {
-    public function handle(JobCenter\JobContext $job): void
+    public function handle(JobContext $job): void
     {
-        $state = $job->bindState();
-        $job->log()->info('running', ['version' => $job->stateVersion()]);
-        $job->checkpoint(['cursor' => 1]);
-        $job->setNextState(['cursor' => 2]);
+        $in = $job->bind(['name' => 'world']);
+        $job->log()->info('开始', ['name' => $in['name']]);
         $job->setResult(['ok' => true]);
     }
 }
+
+$cfg = new Config();
+$cfg->endpoint = 'ws://127.0.0.1:8080/v1/executor/ws';
+$cfg->serviceCode = 'sdk.demo';
+$cfg->credentialId = '凭据 ID';
+$cfg->credentialSecret = '凭据密钥';
+// 也可以只填一行：$cfg->credential = 'jcs_<id>.<secret>';
+$cfg->instanceKey = 'php-executor-1'; // 同一台机器上要固定，便于认出是哪一个执行器
+
+$client = new Client($cfg);
+$client->registerJob(
+    (new Job('my.job', MyJobHandler::class))
+        ->name('我的任务')
+        ->cron('0 0 2 * * *')
+        ->incremental()
+        ->builtinCompensation()
+        ->cancellable()
+);
+$client->start();
 ```
 
+构造函数只收任务编码和处理类。名称、Cron、超时和其他特征用链式方法补上，不调用就不会上传。
 
-## Admin HTTP 客户端
+- `cron`：6 段，从秒开始，例如 `0 0 2 * * *` 表示每天 2:00。时区按任务中心的默认时区。
+- `timeout`：秒数。不调用就是不超时。
+- `incremental` / `full` / `mixed`：数据范围。增量或混合任务会禁止并发，并用游标补偿。
+- `builtinCompensation`：错过的触发只补跑一次，失败最多再试 3 次。`noCompensation` 则跳过、不重试。
+- `cancellable`：处理逻辑会在取消时停下来。不调用时，已经派发出去的执行不能从管理端取消。
 
-同一 Composer 包还提供管理面 HTTP 客户端 `JobCenter\Http\Client`，与 Executor `JobCenter\Client` / Worker 互相独立：构造时不会联网，也不会启动 Worker。凭据必须使用 **Admin 客户端**（`clients` 表），通过构造函数显式传入，不要复用执行器 `credentialId` / `credentialSecret`，两者也都不读取环境变量。
+配置也可以单独放一个 PHP 文件，文件 `return` 一个 `Config` 对象，然后 `php worker.php /path/to/config.php`。
+
+## 要填的配置
+
+| 配置 | 必填 | 说明 |
+|------|------|------|
+| `endpoint` | 是 | 任务中心地址，形如 `ws://主机:8080/v1/executor/ws` |
+| `serviceCode` | 是 | 服务编码，和任务中心里的服务一致 |
+| `credentialId` / `credentialSecret` | 是 | 执行器凭据。也可以只填 `credential`，格式 `jcs_<id>.<secret>` |
+| `instanceKey` | 否 | 实例名称，最长 128 字。不填则用「主机名-进程号」 |
+| `environment` | 否 | 环境名，默认 `dev` |
+| `dataDir` | 否 | 网络断开时暂存执行结果的目录，默认 `./data` |
+
+## 任务里可以做什么
+
+处理类实现 `JobCenter\JobHandler`，中心每派一次任务就调用一次 `handle`。
+
+- `$job->bind()`：读入这次执行带的参数。
+- `$job->log()->info(...)`：写一条日志，任务中心执行详情里能看到。
+- `$job->progress(50, '做到一半')`：上报进度。
+- `$job->setResult(...)`：成功时交回结果。
+- `$job->bindState()` / `$job->checkpoint()` / `$job->setNextState()`：读写这个任务的游标，下次执行还能接着用。
+- 抛出 `JobCenter\RetryableException`：这次失败，并按调度上的重试策略再跑。
+- 抛出 `JobCenter\NonRetryableException` 或其他异常：这次失败，不再重试。
+
+执行器与中心短暂断开时，正在跑的任务不会停。重连后会把结果补报上去。任务已经跑完但中心还没恢复时，结果先写在 `dataDir` 里，中心恢复或执行器重启后再交。
+
+## 在代码里触发任务
+
+用的是管理端客户端密钥（任务中心「客户端」），不是上面的执行器凭据。地址是普通 HTTP，不要写成 `ws://`。
 
 ```php
 $http = new JobCenter\Http\Client(new JobCenter\Http\Config(
     baseUrl: 'http://127.0.0.1:8080',
-    clientId: '00000000-0000-0000-0000-000000000000',
-    clientSecret: 'replace-with-admin-client-secret',
+    clientId: '管理端客户端 ID',
+    clientSecret: '管理端客户端密钥',
 ));
+
 $svc = $http->findServiceByCode('sdk.demo');
-$job = $http->findJobByCode($svc['id'], 'demo.hello');
-$created = $http->triggerExecution(
-    $svc['id'],
-    $job['id'],
-    params: ['name' => 'world'],
-    idempotencyKey: 'optional-unique-key',
-);
+$job = $http->findJobByCode($svc['id'], 'my.job');
+$created = $http->triggerExecution($svc['id'], $job['id'], params: ['name' => 'world']);
 $got = $http->getExecution($svc['id'], $job['id'], $created['execution_id']);
-$logs = $http->getExecutionLogs($svc['id'], $job['id'], $created['execution_id'], after: 0, limit: 100);
+$logs = $http->getExecutionLogs($svc['id'], $job['id'], $created['execution_id']);
 ```
 
-也可 `triggerExecutionByCode('sdk.demo', 'demo.hello', ...)`。手动触发对应 `POST /v1/admin/services/{serviceId}/jobs/{jobId}/executions`（可带 `params` / `idempotency_key` / `instance_id`）；取消为 `POST .../executions/{executionId}/cancel`。日志仅支持 chunk 拉取（`GET .../logs?after=&limit=`），**当前 Job Center 没有 SSE 接口，本客户端也不提供 SSE**。
+取消一次执行用 `cancelExecution`。日志是分段拉取的，没有实时推送。
 
-可运行示例：先在 `examples/php-http-client/client.php` 里填入 `Config` 占位符，再执行命令。默认只打印用法，不会调接口；写操作必须显式给出 `trigger` / `cancel`。
-
-```bash
-php examples/php-http-client/client.php
-php examples/php-http-client/client.php services
-php examples/php-http-client/client.php trigger --service-code sdk.demo --job-code demo.hello
-```
-
-| 字段 | 说明 |
+| 配置 | 说明 |
 |------|------|
-| `baseUrl` | `http(s)://127.0.0.1:8080`（不要用 WS 地址） |
-| `clientId` | Admin 客户端 ID |
-| `clientSecret` | Admin HMAC secret（不进请求体） |
-| `operatorId` | 可选，空字符串仍参与签名 |
-| `operatorName` | 可选，空字符串仍参与签名 |
-| `timeoutSeconds` | 请求超时（默认 15s） |
-
-签名与中心 `security.md` 一致：`HMAC-SHA256(secret, METHOD\\nPATH\\nQUERY\\n...)`，QUERY 按 key/value 排序并做 RFC3986 编码。HTTP 传输使用 PHP 流套接字，**不要求** `ext-curl`。客户端不会自动重试 POST（触发 / 取消）。
+| `baseUrl` | 任务中心 HTTP 地址，例如 `http://127.0.0.1:8080` |
+| `clientId` / `clientSecret` | 管理端客户端 |
+| `operatorId` / `operatorName` | 可选，记在审计里的操作者 |
+| `timeoutSeconds` | 请求超时，默认 15 秒 |
 
 ## License
 
-本项目采用 [Apache License 2.0](LICENSE)。第三方依赖仍按各自许可证授权，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。分发包含 `vendor/` 的安装包或镜像时，请保留依赖的版权与许可声明。
+[Apache License 2.0](LICENSE)。

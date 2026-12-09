@@ -22,7 +22,7 @@ final class CompatibilityTest extends TestCase
         self::assertTrue(interface_exists(JobHandler::class));
         self::assertTrue(class_exists(Job::class));
         self::assertTrue(is_subclass_of(HelloHandler::class, JobHandler::class));
-        $job = new Job(code: 'demo.hello', handler: HelloHandler::class, name: 'Hello');
+        $job = (new Job('demo.hello', HelloHandler::class))->name('Hello');
         self::assertSame('demo.hello', $job->code);
         self::assertSame(HelloHandler::class, $job->handler);
     }

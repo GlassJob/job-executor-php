@@ -19,13 +19,13 @@ final class Builtin
     public static function jobs(): array
     {
         return [
-            new Job(code: 'demo.hello', handler: HelloHandler::class, name: 'Hello', handlerVersion: '1.0.0'),
-            new Job(code: 'demo.fail', handler: FailHandler::class, name: 'Fail', handlerVersion: '1.0.0'),
-            new Job(code: 'demo.sleep', handler: SleepHandler::class, name: 'Sleep', handlerVersion: '1.0.0', timeoutSeconds: 120),
-            new Job(code: 'demo.timeout', handler: TimeoutHandler::class, name: 'Timeout', handlerVersion: '1.0.0', timeoutSeconds: 2),
-            new Job(code: 'demo.progress', handler: ProgressHandler::class, name: 'Progress', handlerVersion: '1.0.0', timeoutSeconds: 360),
-            new Job(code: 'demo.counter', handler: CounterHandler::class, name: 'Counter', handlerVersion: '1.0.0', timeoutSeconds: 30),
-            new Job(code: 'demo.logs', handler: LogsHandler::class, name: 'Logs', handlerVersion: '1.0.0', timeoutSeconds: 30),
+            (new Job('demo.hello', HelloHandler::class))->name('Hello'),
+            (new Job('demo.fail', FailHandler::class))->name('Fail'),
+            (new Job('demo.sleep', SleepHandler::class))->name('Sleep')->timeout(120)->cancellable(),
+            (new Job('demo.timeout', TimeoutHandler::class))->name('Timeout')->timeout(2),
+            (new Job('demo.progress', ProgressHandler::class))->name('Progress')->timeout(360)->cancellable(),
+            (new Job('demo.counter', CounterHandler::class))->name('Counter')->timeout(30)->incremental()->builtinCompensation(),
+            (new Job('demo.logs', LogsHandler::class))->name('Logs')->timeout(30),
         ];
     }
 

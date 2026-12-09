@@ -249,6 +249,19 @@ final class Client
             if ($j->paramsSchema !== null) {
                 $d['params_schema'] = $j->paramsSchema === [] ? new \stdClass() : $j->paramsSchema;
             }
+            $traits = [];
+            if ($j->dataScope !== '') {
+                $traits['data_scope'] = $j->dataScope;
+            }
+            if ($j->compensation !== '') {
+                $traits['compensation'] = $j->compensation;
+            }
+            if ($j->cancellable !== null) {
+                $traits['cancellable'] = $j->cancellable;
+            }
+            if ($traits !== []) {
+                $d['traits'] = $traits;
+            }
             $decls[] = $d;
         }
         $host = gethostname() ?: 'host';
