@@ -58,11 +58,36 @@ $client->start();
 
 - `cron`：6 段，从秒开始，例如 `0 0 2 * * *` 表示每天 2:00。时区按任务中心的默认时区。
 - `timeout`：秒数。不调用就是不超时。
+- `schema`：任务参数的 JSON Schema（`params_schema`）。管理端按它渲染触发表单，中心按它校验参数。类型、`x-ui`、日期 `valueFormat` 等完整约定见任务中心文档 [params_schema 编写指南](https://github.com/GlassJob/job-center/blob/main/docs/params-schema.md)。
 - `incremental` / `full` / `mixed`：数据范围。增量或混合任务会禁止并发，并用游标补偿。
 - `builtinCompensation`：错过的触发只补跑一次，失败最多再试 3 次。`noCompensation` 则跳过、不重试。
 - `cancellable`：处理逻辑会在取消时停下来。不调用时，已经派发出去的执行不能从管理端取消。
 
 配置也可以单独放一个 PHP 文件，文件 `return` 一个 `Config` 对象，然后 `php worker.php /path/to/config.php`。
+
+### 声明参数 Schema
+
+```php
+$client->registerJob(
+    (new Job('instock.sync', InstockHandler::class))
+        ->name('入库同步')
+        ->schema([
+            'type' => 'object',
+            'properties' => [
+                'start' => [
+                    'type' => 'string',
+                    'format' => 'date-time',
+                    'x-ui' => [
+                        'props' => ['valueFormat' => 'YYYY-MM-DD HH:mm:ss'],
+                    ],
+                ],
+            ],
+            'additionalProperties' => false,
+        ])
+);
+```
+
+写法说明与全部支持的类型见 [params_schema 编写指南](https://github.com/GlassJob/job-center/blob/main/docs/params-schema.md)。
 
 ## 要填的配置
 
