@@ -388,7 +388,7 @@ final class Client
             ]);
             return;
         }
-        if ($this->supervisor->count() >= $this->cfg->maxConcurrency) {
+        if ($this->cfg->maxConcurrency > 0 && $this->supervisor->count() >= $this->cfg->maxConcurrency) {
             $this->publishSoft(MessageType::TASK_EXECUTE_ACK, [
                 'attempt_id' => $attemptId,
                 'lease_token' => $lease,

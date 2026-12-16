@@ -5,7 +5,7 @@ namespace JobCenter;
 
 final class Config
 {
-    public const SDK_VERSION = '0.6.0';
+    public const SDK_VERSION = '0.6.1';
 
     public string $endpoint = '';
     public string $serviceCode = '';
@@ -15,7 +15,7 @@ final class Config
     public string $environment = 'dev';
     public string $instanceKey = '';
     public int $maxConcurrency = 0;
-    public string $version = '0.6.0';
+    public string $version = '0.6.1';
     public string $gitCommit = '';
     public string $buildTime = '';
     public float $shutdownTimeoutSeconds = 30.0;
@@ -57,10 +57,9 @@ final class Config
         if ($this->environment === '') {
             $this->environment = 'dev';
         }
-        if ($this->maxConcurrency <= 0) {
-            $n = (int) (function_exists('swoole_cpu_num') ? 0 : 0);
-            $n = (int) shell_exec('nproc 2>/dev/null') ?: 1;
-            $this->maxConcurrency = max(1, $n);
+        // maxConcurrency <= 0 表示不限制；需要限流时显式配置正整数。
+        if ($this->maxConcurrency < 0) {
+            $this->maxConcurrency = 0;
         }
         if ($this->shutdownTimeoutSeconds <= 0) {
             $this->shutdownTimeoutSeconds = 30.0;
